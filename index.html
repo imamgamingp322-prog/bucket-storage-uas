@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bucket Storage - Cloud Computing UAS</title>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    body { margin: 0; display: flex; height: 100vh; background: #f8faf9; color: #1f2937; }
+    
+    /* Sidebar */
+    .sidebar {
+      width: 260px; background: #ffffff; border-right: 1px solid #e5e7eb;
+      display: flex; flex-direction: column; padding: 20px;
+    }
+    .sidebar h2 { margin: 0 0 16px; font-size: 20px; color: #0f172a; }
+    .btn-primary {
+      background: #047857; color: #fff; border: none; padding: 10px 16px;
+      border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 14px;
+    }
+    .btn-primary:hover { background: #065f46; }
+    .btn-outline {
+      background: #fff; color: #374151; border: 1px solid #d1d5db;
+      padding: 8px 14px; border-radius: 8px; cursor: pointer; font-size: 14px;
+    }
+    .btn-danger {
+      background: #fff; color: #dc2626; border: 1px solid #fecaca;
+      padding: 8px 14px; border-radius: 8px; cursor: pointer; font-size: 14px;
+    }
+    .btn-danger:hover { background: #fef2f2; }
+    
+    .bucket-list { margin-top: 16px; flex: 1; overflow-y: auto; }
+    .bucket-item {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 12px; border-radius: 8px; cursor: pointer; margin-bottom: 6px;
+      font-size: 14px;
+    }
+    .bucket-item:hover { background: #f3f4f6; }
+    .bucket-item.active { background: #d1fae5; color: #065f46; font-weight: 600; }
+    .storage-info { font-size: 12px; color: #6b7280; padding-top: 12px; border-top: 1px solid #e5e7eb; }
+
+    /* Main Content */
+    .main { flex: 1; display: flex; flex-direction: column; padding: 24px 32px; overflow-y: auto; }
+    .topbar {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      margin-bottom: 20px; flex-wrap: wrap;
+    }
+    .breadcrumb { font-size: 18px; font-weight: 600; color: #047857; display: flex; align-items: center; gap: 6px; }
+    .breadcrumb span { cursor: pointer; }
+    .breadcrumb span:hover { text-decoration: underline; }
+    .actions { display: flex; gap: 8px; align-items: center; }
+    .search-input {
+      padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 8px; width: 200px; font-size: 14px;
+    }
+
+    /* Dropzone */
+    .dropzone {
+      border: 2px dashed #d1d5db; border-radius: 10px; padding: 18px;
+      text-align: center; color: #6b7280; font-size: 14px; margin-bottom: 20px;
+      background: #f9fafb; transition: 0.2s;
+    }
+    .dropzone.dragover { border-color: #047857; background: #ecfdf5; color: #065f46; }
+
+    /* List Container */
+    .content-box {
+      background: #fff; border: 1px solid #e5e7eb; border-radius: 10px;
+      padding: 16px; min-height: 200px;
+    }
+    .empty-state { text-align: center; color: #6b7280; padding: 48px 16px; font-size: 14px; }
+    .item-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 12px; border-bottom: 1px solid #f3f4f6; font-size: 14px;
+    }
+    .item-row:last-child { border-bottom: none; }
+    .item-name { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+    .item-name:hover { color: #047857; }
+    .item-meta { display: flex; align-items: center; gap: 16px; color: #6b7280; font-size: 12px; }
+    .delete-link { color: #dc2626; cursor: pointer; font-size: 12px; }
+    .delete-link:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <h2>Bucket Storage</h2>
+    <button class="btn-primary" onclick="createBucket()">Buat bucket</button>
+    <div class="bucket-list" id="bucketList"></div>
+    <div class="storage-info" id="storageInfo">Total terpakai: 0 B di 0 bucket</div>
+  </aside>
+
+  <!-- Main -->
+  <main class="main">
+    <div class="topbar">
+      <div class="breadcrumb" id="breadcrumb"></div>
+      <div class="actions">
+        <input type="text" class="search-input" id="searchInput" placeholder="Cari nama..." oninput="renderContent()" />
+        <button class="btn-outline" onclick="createFolder()">Folder baru</button>
+        <button class="btn-primary" onclick="document.getElementById('fileInput').click()">Unggah file</button>
+        <input type="file" id="fileInput" multiple style="display:none" accept=".pdf,.docx,.xlsx,.jpg,.jpeg,.png" onchange="handleFileSelect(event)" />
+        <button class="btn-danger" onclick="deleteCurrentBucket()">Hapus bucket</button>
+      </div>
+    </div>
+
+    <div class="dropzone" id="dropzone">
+      Seret file ke sini untuk mengunggah ke <strong id="dropTarget">-</strong>
+    </div>
+
+    <div class="content-box" id="contentBox"></div>
+  </main>
+
+  <script>
+    // Inisialisasi data default dari localStorage atau buat kosong
+    let data = JSON.parse(localStorage.getItem('cloud_buckets_v1')) || {
+      buckets: {
+        'bucket-akademik': { folders: {}, files: [] },
+        'bucket-dosen': { folders: {}, files: [] },
+        'bucket-materi': { folders: {}, files: [] },
+        'bucket-administrasi': { folders: {}, files: [] },
+        'bucket-arsip': { folders: {}, files: [] }
+      }
+    };
+
+    let currentBucket = Object.keys(data.buckets)[0] || null;
+    let currentFolder = null; // null berarti di root bucket
+
+    function saveData() {
+      localStorage.setItem('cloud_buckets_v1', JSON.stringify(data));
+    }
+
+    function formatBytes(bytes) {
+      if (bytes === 0) return '0 B';
+      const k = 1024, sizes = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+    }
+
+    function countFilesInBucket(b) {
+      let count = b.files.length;
+      for (let f in b.folders) count += b.folders[f].length;
+      return count;
+    }
+
+    function totalStorageBytes() {
+      let total = 0;
+      for (let bName in data.buckets) {
+        const b = data.buckets[bName];
+        b.files.forEach(file => total += file.size);
+        for (let f in b.folders) b.folders[f].forEach(file => total += file.size);
+      }
+      return total;
+    }
+
+    function renderSidebar() {
+      const list = document.getElementById('bucketList');
+      list.innerHTML = '';
+      const keys = Object.keys(data.buckets);
+      keys.forEach(name => {
+        const div = document.createElement('div');
+        div.className = 'bucket-item' + (name === currentBucket ? ' active' : '');
+        div.innerHTML = `<span>${name}</span><span>${countFilesInBucket(data.buckets[name])}</span>`;
+        div.onclick = () => { currentBucket = name; currentFolder = null; renderAll(); };
+        list.appendChild(div);
+      });
+      document.getElementById('storageInfo').textContent =
+        `Total terpakai: ${formatBytes(totalStorageBytes())} di ${keys.length} bucket`;
+    }
+
+    function renderBreadcrumb() {
+      const bc = document.getElementById('breadcrumb');
+      const dropTarget = document.getElementById('dropTarget');
+      if (!currentBucket) {
+        bc.innerHTML = 'Pilih atau buat bucket';
+        dropTarget.textContent = '-';
+        return;
+      }
+      if (!currentFolder) {
+        bc.innerHTML = `<span onclick="currentFolder=null;renderAll()">${currentBucket}</span>`;
+        dropTarget.textContent = `${currentBucket}/`;
+      } else {
+        bc.innerHTML = `<span onclick="currentFolder=null;renderAll()">${currentBucket}</span> / <span>${currentFolder}</span>`;
+        dropTarget.textContent = `${currentBucket}/${currentFolder}/`;
+      }
+    }
+
+    function renderContent() {
+      const box = document.getElementById('contentBox');
+      const keyword = document.getElementById('searchInput').value.trim().toLowerCase();
+      if (!currentBucket) {
+        box.innerHTML = `<div class="empty-state">Belum ada bucket. Klik tombol <b>Buat bucket</b> di sebelah kiri.</div>`;
+        return;
+      }
+
+      const b = data.buckets[currentBucket];
+      let html = '';
+
+      if (keyword) {
+        // Pencarian di seluruh folder dalam bucket aktif
+        let results = [];
+        b.files.forEach((f, idx) => {
+          if (f.name.toLowerCase().includes(keyword)) results.push({ ...f, folder: null, idx });
+        });
+        for (let fol in b.folders) {
+          b.folders[fol].forEach((f, idx) => {
+            if (f.name.toLowerCase().includes(keyword)) results.push({ ...f, folder: fol, idx });
+          });
+        }
+        if (results.length === 0) {
+          box.innerHTML = `<div class="empty-state">Tidak ditemukan file dengan kata kunci "<b>${keyword}</b>".</div>`;
+          return;
+        }
+        results.forEach(item => {
+          const path = item.folder ? `${currentBucket}/${item.folder}/${item.name}` : `${currentBucket}/${item.name}`;
+          html += `
+            <div class="item-row">
+              <div class="item-name">📄 <span>${item.name} <small style="color:#6b7280">(${path})</small></span></div>
+              <div class="item-meta">
+                <span>${formatBytes(item.size)}</span>
+                <span class="delete-link" onclick="deleteFile('${item.folder || ''}', ${item.idx})">Hapus</span>
+              </div>
+            </div>`;
+        });
+        box.innerHTML = html;
+        return;
+      }
+
+      // Tampilan normal (root bucket atau di dalam folder)
+      if (!currentFolder) {
+        const folderNames = Object.keys(b.folders);
+        if (folderNames.length === 0 && b.files.length === 0) {
+          box.innerHTML = `<div class="empty-state">Folder ini kosong. Unggah file atau buat folder baru.</div>`;
+          return;
+        }
+        folderNames.forEach(fName => {
+          html += `
+            <div class="item-row">
+              <div class="item-name" onclick="currentFolder='${fName}';renderAll()">📁 <strong>${fName}</strong></div>
+              <div class="item-meta">
+                <span>${b.folders[fName].length} file</span>
+                <span class="delete-link" onclick="deleteFolder('${fName}')">Hapus folder</span>
+              </div>
+            </div>`;
+        });
+        b.files.forEach((f, idx) => {
+          html += `
+            <div class="item-row">
+              <div class="item-name">📄 ${f.name}</div>
+              <div class="item-meta">
+                <span>${formatBytes(f.size)}</span>
+                <span class="delete-link" onclick="deleteFile('', ${idx})">Hapus</span>
+              </div>
+            </div>`;
+        });
+      } else {
+        const files = b.folders[currentFolder] || [];
+        if (files.length === 0) {
+          box.innerHTML = `<div class="empty-state">Folder <b>${currentFolder}</b> kosong. Unggah file ke sini.</div>`;
+          return;
+        }
+        files.forEach((f, idx) => {
+          html += `
+            <div class="item-row">
+              <div class="item-name">📄 ${f.name}</div>
+              <div class="item-meta">
+                <span>${formatBytes(f.size)}</span>
+                <span class="delete-link" onclick="deleteFile('${currentFolder}', ${idx})">Hapus</span>
+              </div>
+            </div>`;
+        });
+      }
+      box.innerHTML = html;
+    }
+
+    function createBucket() {
+      const name = prompt('Masukkan nama bucket baru (contoh: bucket-ujian):');
+      if (!name) return;
+      const clean = name.trim().toLowerCase().replace(/\s+/g, '-');
+      if (data.buckets[clean]) return alert('Nama bucket sudah ada!');
+      data.buckets[clean] = { folders: {}, files: [] };
+      currentBucket = clean;
+      currentFolder = null;
+      saveData();
+      renderAll();
+    }
+
+    function deleteCurrentBucket() {
+      if (!currentBucket) return;
+      if (!confirm(`Hapus bucket "${currentBucket}" beserta seluruh isinya?`)) return;
+      delete data.buckets[currentBucket];
+      currentBucket = Object.keys(data.buckets)[0] || null;
+      currentFolder = null;
+      saveData();
+      renderAll();
+    }
+
+    function createFolder() {
+      if (!currentBucket) return alert('Buat bucket terlebih dahulu!');
+      if (currentFolder) return alert('Saat ini subfolder hanya 1 level. Kembali ke root bucket terlebih dahulu.');
+      const name = prompt('Masukkan nama folder baru (contoh: Data_Mahasiswa):');
+      if (!name) return;
+      const clean = name.trim().replace(/\s+/g, '_');
+      if (data.buckets[currentBucket].folders[clean]) return alert('Folder sudah ada!');
+      data.buckets[currentBucket].folders[clean] = [];
+      saveData();
+      renderAll();
+    }
+
+    function deleteFolder(fName) {
+      if (!confirm(`Hapus folder "${fName}"?`)) return;
+      delete data.buckets[currentBucket].folders[fName];
+      saveData();
+      renderAll();
+    }
+
+    function addFiles(fileList) {
+      if (!currentBucket) return alert('Pilih atau buat bucket terlebih dahulu!');
+      const b = data.buckets[currentBucket];
+      Array.from(fileList).forEach(file => {
+        const meta = { name: file.name, size: file.size, type: file.type, date: new Date().toLocaleDateString('id-ID') };
+        if (currentFolder) b.folders[currentFolder].push(meta);
+        else b.files.push(meta);
+      });
+      saveData();
+      renderAll();
+    }
+
+    function handleFileSelect(e) {
+      addFiles(e.target.files);
+      e.target.value = '';
+    }
+
+    function deleteFile(folder, idx) {
+      const b = data.buckets[currentBucket];
+      if (folder) b.folders[folder].splice(idx, 1);
+      else b.files.splice(idx, 1);
+      saveData();
+      renderAll();
+    }
+
+    // Drag & Drop Events
+    const dropzone = document.getElementById('dropzone');
+    dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('dragover'); });
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+    dropzone.addEventListener('drop', e => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+      addFiles(e.dataTransfer.files);
+    });
+
+    function renderAll() {
+      renderSidebar();
+      renderBreadcrumb();
+      renderContent();
+    }
+
+    renderAll();
+  </script>
+</body>
+</html>
